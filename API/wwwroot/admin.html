@@ -1,0 +1,162 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Dynamic Page Editor</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 0;
+            padding: 1rem;
+        }
+
+        #editor, #editor2 {
+            height: 300px;
+            border: 1px solid #ccc;
+            margin-bottom: 1rem;
+        }
+
+        input, button {
+            margin-right: 1rem;
+            padding: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <h2>🧠 Dynamic Page Editor (Monaco + .NET Core)</h2>
+
+    <div>
+        <label>Slug:</label>
+        <input type="text" id="slug" value="contact-form" />
+        <button onclick="loadPage()">Load</button>
+        <button onclick="save()">Save</button>
+        <button onclick="livePreview()">Live Preview</button>
+        <button onclick="preview()">Preview</button>
+    </div>
+
+    <h3>📝 Razor View (HtmlCode)</h3>
+    <div id="editor"></div>
+
+    <h3>⚙️ Backend Controller Logic (ControllerCode)</h3>
+    <div id="editor2"></div>
+
+    <h3>🌐 Live Preview</h3>
+    <iframe id="previewFrame" width="100%" height="300px" style="border:1px solid #ddd;"></iframe>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+    <script>
+
+        /*
+        * Monaco editor configurations.
+        */
+        let editor1, editor2;
+        require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' } });
+        require(['vs/editor/editor.main'], function () {
+            editor1 = monaco.editor.create(document.getElementById('editor'), {
+                value   : '',
+                language: 'html',
+                theme   : 'vs-dark'
+            });
+
+            editor2 = monaco.editor.create(document.getElementById('editor2'), {
+                value   : '',
+                language: 'csharp',
+                theme   : 'vs-dark'
+            });
+        });
+
+        /*
+        * Loads the requested dynamic page and its backend code.
+        */
+        async function loadPage() {
+            try {
+                const slug = document.getElementById('slug').value;
+                const res  = await fetch(`api/admin/get-page?slug=${slug}`);
+
+                if (!res.ok) {
+                    // if the controller returned { Error = "something" }
+                    const errorMessage = data.error || "Unknown error occurred.";
+                    throw new Error(errorMessage);
+                }
+
+                const data = await res.json();
+                editor1.setValue(data.htmlCode);
+                editor2.setValue(data.controllerCode);
+
+            } catch (error) {
+                console.error("Failed to load the page:", error);
+                alert("Failed to load the page. Please try again.");
+            }
+        }
+
+        /*
+        * Saves a new dynamic page and its backend code.
+        */
+        async function save() {
+            try {
+                const slug = document.getElementById('slug').value;
+                const htmlCode = editor1.getValue();
+                const controllerCode = editor2.getValue();
+
+                const res = await fetch('api/admin/save-page', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ slug, htmlCode, controllerCode })
+                });
+
+                if (!res.ok) {
+                    // if the controller returned { Error = "something" }
+                    const errorMessage = data.error || "Unknown error occurred.";
+                    throw new Error(errorMessage);
+                }
+
+                alert('Page saved.');
+                await this.loadPage();
+
+            } catch (error) {
+                console.error("Failed to save the page:", error);
+                alert("Failed to save the page. Please try again.");
+            }
+        }
+
+        /*
+        * Previews the live dynamic page.
+        */
+        async function livePreview() {
+            try {
+                const slug           = document.getElementById('slug').value;
+                const htmlCode       = editor1.getValue();
+                const controllerCode = editor2.getValue();
+
+                const res = await fetch('/api/admin/preview', {
+                    method : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body   : JSON.stringify({ htmlCode, controllerCode, slug })
+                });
+
+                if (!res.ok) {
+                    // if the controller returned { Error = "something" }
+                    const errorMessage = data.error || "Unknown error occurred.";
+                    throw new Error(errorMessage);
+                }
+
+                const html    = await res.text();
+                const iframe  = document.getElementById('previewFrame');
+                iframe.srcdoc = html;
+
+            } catch (error) {
+                console.error("An error occurred while previewing:", error);
+                alert("An error occurred while previewing. Please try again.");
+            }
+        }
+
+        /*
+        * Previews the created dynamic page.
+        */
+        function preview() {
+            const slug = document.getElementById('slug').value;
+            document.getElementById('previewFrame').src = `/dynamic/page/${slug}`;
+        }
+    </script>
+</body>
+</html>

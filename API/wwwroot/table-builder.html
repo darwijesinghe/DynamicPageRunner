@@ -1,0 +1,219 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <title>Table Builder</title>
+    <style>
+        input, select {
+            margin: 0.25rem;
+            padding: 0.4rem;
+        }
+
+        table {
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+
+        td {
+            padding: 0.3rem;
+        }
+
+        input, button {
+            margin-right: 1rem;
+            padding: 0.5rem;
+        }
+
+        th {
+            text-align: left;
+        }
+    </style>
+</head>
+<body>
+    <h2>🛠️ Dynamic Table Builder</h2>
+
+    <label>
+        Table Name:
+        <input type="text" id="tableName" />
+        <button onclick="loadTable()">📂 Load</button>
+    </label>
+
+    <table border="1">
+        <thead>
+            <tr>
+                <th>Column Name</th>
+                <th>Type</th>
+                <th>PK</th>
+                <th>Required</th>
+                <th>FK Table</th>
+                <th>FK Column</th>
+            </tr>
+        </thead>
+        <tbody id="columns"></tbody>
+    </table>
+    <br />
+
+    <button onclick="addColumn()">➕ Add Column</button>
+    <button onclick="createOrUpdateTable()">💾 Save Table</button>
+
+    <pre id="result" style="margin-top:1rem; background:#f0f0f0; padding:1rem;"></pre>
+
+    <script>
+
+        // Adds new row to the table.
+        function addColumn(isFirst = false, data = null) {
+
+            // creates table row
+            const row = document.createElement('tr');
+
+            // existing table data
+            const colName    = data?.name ?? "";
+            const colType    = data?.type ?? "int";
+            const isPK       = data?.isPrimaryKey ?? false;
+            const isRequired = data?.isRequired ?? false;
+            const fkTable    = data?.foreignKeyTable ?? "";
+            const fkColumn   = data?.foreignKeyColumn ?? "";
+
+            const disabled   = isFirst ? "disabled" : "";
+
+            row.innerHTML = `
+                  <td><input type="text" value="${isFirst ? 'Id' : colName}" ${disabled} /></td>
+                  <td>
+                    <select ${disabled}>
+                      <option value="int" ${colType.includes("int") ? "selected" : ""}>int</option>
+                      <option value="nvarchar(100)" ${colType.includes("nvarchar") ? "selected" : ""}>nvarchar(100)</option>
+                      <option value="decimal(18,2)" ${colType.includes("decimal") ? "selected" : ""}>decimal(18,2)</option>
+                      <option value="datetime" ${colType.includes("datetime") ? "selected" : ""}>datetime</option>
+                    </select>
+                  </td>
+                  <td><input type="checkbox" ${isPK ? "checked" : ""} ${disabled} /></td>
+                  <td><input type="checkbox" ${isRequired ? "checked" : ""} ${disabled} /></td>
+                  <td><input type="text" value="${fkTable}" ${disabled} /></td>
+                  <td><input type="text" value="${fkColumn}" ${disabled} /></td>
+                  <td>${isFirst ? "" : `<button onclick="this.parentElement.parentElement.remove()">❌</button>`}</td>
+                `;
+
+            document.getElementById('columns').appendChild(row);
+        }
+
+        // Loads an existing table.
+        async function loadTable() {
+
+            const tableName = document.getElementById('tableName').value;
+            if (!tableName) return alert("Enter table name.");
+
+            try {
+                const res  = await fetch(`/api/admin/get-table/${encodeURIComponent(tableName)}`);
+
+                // parse JSON response
+                const data = await res.json();
+
+                if (!res.ok) {
+                    // if the controller returned { Error = "something" }
+                    const errorMessage = data.error || "Unknown error occurred.";
+                    throw new Error(errorMessage);
+                }
+
+                if (!data.columns || data.columns.length === 0) {
+                    return alert('Invalid table name or table has no columns.');
+                }
+
+                const tbody     = document.getElementById('columns');
+                tbody.innerHTML = ""; // clear existing
+
+                data.columns.forEach((col, index) => {
+                    addColumn(index === 0, col);
+                });
+
+                document.getElementById('result').textContent = `✔️ Loaded table: ${tableName}`;
+
+            } catch (error) {
+                console.error("Failed to load table:", error);
+                alert("Failed to load table. Please try again.");
+                document.getElementById('result').textContent = "❌ Failed to load table.";
+            }
+        }
+
+        // Post the table data to backend.
+        async function createOrUpdateTable() {
+
+            const tableName = document.getElementById('tableName').value;
+            const rows      = document.querySelectorAll('#columns tr');
+            const columns   = [];
+
+            rows.forEach((row, index) => {
+                const inputs = row.querySelectorAll('input, select');
+                columns.push({
+                    name            : inputs[0].value,
+                    type            : inputs[1].value,
+                    isPrimaryKey    : inputs[2].checked,
+                    isRequired      : inputs[3].checked,
+                    foreignKeyTable : inputs[4].value || null,
+                    foreignKeyColumn: inputs[5].value || null
+                });
+            });
+
+            const isExist = await isExistingTable(tableName);
+
+            const endpoint = isExist
+                ? '/api/admin/alter-table'
+                : '/api/admin/create-table';
+
+            try {
+                const res = await fetch(endpoint, {
+                    method : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body   : JSON.stringify({ tableName, columns })
+                });
+
+                // parse JSON response
+                const data = await res.json();
+
+                if (!res.ok) {
+                    // if the controller returned { Error = "something" }
+                    const errorMessage = data.error || "Unknown error occurred.";
+                    throw new Error(errorMessage);
+                }
+
+                alert(`Table ${isExist ? 'updated' : 'created'}.`);
+                document.getElementById('result').textContent = JSON.stringify(data, null, 2);
+
+            } catch (error) {
+                console.error(`Failed to ${isExist ? 'update' : 'create'} table:`, error);
+                alert(`Failed to ${isExist ? 'update' : 'create'} table. Please try again.`);
+                document.getElementById('result').textContent = `❌ Failed to ${isExist ? 'update' : 'create'} table.`;
+            }
+        }
+
+        // Indicates the table is either an existing one.
+        async function isExistingTable(tableName) {
+
+            try {
+                const res  = await fetch(`/api/admin/get-table/${tableName}`);
+
+                // parse JSON response
+                const data = await res.json();
+
+                if (!res.ok) {
+                    // if the controller returned { Error = "something" }
+                    const errorMessage = data.error || "Unknown error occurred.";
+                    throw new Error(errorMessage);
+                }
+
+                if (data.columns.length <= 0) {
+                    return false;
+                }
+
+                return true;
+
+            } catch (error) {
+                console.error("Failed to load table:", error);
+                alert("Failed to load table. Please try again.");
+                return false;
+            }
+        }
+
+        // Adda one row on load
+        addColumn(true);
+
+    </script>
+</body>
+</html>
